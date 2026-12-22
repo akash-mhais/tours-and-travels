@@ -1,0 +1,627 @@
+// Shirdi tours & travel booking platform — PostgreSQL schema.
+// Money is stored as whole rupees (Int). Distances are kilometres, durations minutes.
+// Coordinates are plain latitude/longitude doubles so the schema runs on any Postgres;
+// a PostGIS geography column can be added later without changing application code.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AdminRole {
+  OWNER
+  MANAGER
+  STAFF
+}
+
+enum DestinationCategory {
+  TEMPLE
+  HERITAGE
+  NATURE
+  CITY
+  AIRPORT
+  RAILWAY
+}
+
+enum PackageType {
+  SIGHTSEEING
+  PILGRIMAGE
+}
+
+enum ServiceType {
+  SIGHTSEEING
+  PILGRIMAGE
+  RENTAL
+  INTERCITY
+  TRANSFER
+}
+
+enum TripType {
+  ONE_WAY
+  ROUND_TRIP
+  MULTI_DAY
+}
+
+enum RouteKind {
+  INTERCITY
+  AIRPORT
+  RAILWAY
+}
+
+enum RentalPlanKind {
+  HOURLY
+  HALF_DAY
+  FULL_DAY
+  OUTSTATION
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  DRIVER_ASSIGNED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum VehicleStatus {
+  AVAILABLE
+  MAINTENANCE
+  INACTIVE
+}
+
+enum DriverStatus {
+  AVAILABLE
+  OFF_DUTY
+  INACTIVE
+}
+
+enum PricingAdjustment {
+  PERCENT
+  FLAT
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  REFUNDED
+  FAILED
+}
+
+enum PaymentMethod {
+  CASH
+  UPI
+  CARD
+  BANK_TRANSFER
+  ONLINE
+}
+
+model AdminUser {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email        String    @unique
+  name         String
+  passwordHash String    @map("password_hash")
+  role         AdminRole @default(STAFF)
+  isActive     Boolean   @default(true) @map("is_active")
+  lastLoginAt  DateTime? @map("last_login_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  statusChanges BookingStatusHistory[]
+  assignments   BookingAssignment[]
+
+  @@map("admin_users")
+}
+
+model Customer {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name      String
+  phone     String   @unique
+  email     String?
+  city      String?
+  notes     String?
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  bookings Booking[]
+
+  @@index([name])
+  @@map("customers")
+}
+
+model Destination {
+  id                   String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug                 String              @unique
+  name                 String
+  category             DestinationCategory
+  tagline              String              @default("")
+  description          String              @default("")
+  address              String              @default("")
+  latitude             Float
+  longitude            Float
+  distanceFromShirdiKm Float               @default(0) @map("distance_from_shirdi_km")
+  travelTimeMinutes    Int                 @default(0) @map("travel_time_minutes")
+  visitDurationMinutes Int                 @default(60) @map("visit_duration_minutes")
+  bestTime             String              @default("") @map("best_time")
+  googlePlaceId        String?             @map("google_place_id")
+  // Built-in illustration used when no photo has been uploaded.
+  artMotif             String              @default("temple") @map("art_motif")
+  artPalette           String              @default("dawn") @map("art_palette")
+  isAttraction         Boolean             @default(true) @map("is_attraction")
+  isFeatured           Boolean             @default(false) @map("is_featured")
+  isActive             Boolean             @default(true) @map("is_active")
+  sortOrder            Int                 @default(0) @map("sort_order")
+  createdAt            DateTime            @default(now()) @map("created_at")
+  updatedAt            DateTime            @updatedAt @map("updated_at")
+
+  images            DestinationImage[]
+  packageStops      PackageStop[]
+  packagesStarting  Package[]          @relation("PackageStart")
+  routesFrom        Route[]            @relation("RouteOrigin")
+  routesTo          Route[]            @relation("RouteDestination")
+  routeStops        RouteStop[]
+
+  @@index([category, isActive])
+  @@index([latitude, longitude])
+  @@map("destinations")
+}
+
+model DestinationImage {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  destinationId String   @map("destination_id") @db.Uuid
+  url           String
+  alt           String   @default("")
+  // Attribution for photos that need it (e.g. Creative Commons): who took it,
+  // under which licence, and where the original lives.
+  credit        String   @default("")
+  license       String   @default("")
+  sourceUrl     String?  @map("source_url")
+  sortOrder     Int      @default(0) @map("sort_order")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  destination Destination @relation(fields: [destinationId], references: [id], onDelete: Cascade)
+
+  @@index([destinationId, sortOrder])
+  @@map("destination_images")
+}
+
+model VehicleCategory {
+  id                    String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug                  String   @unique
+  name                  String
+  description           String   @default("")
+  exampleModels         String   @default("") @map("example_models")
+  seats                 Int
+  luggage               Int
+  artKey                String   @default("sedan") @map("art_key")
+  // Outstation / intercity pricing
+  perKmRate             Int      @map("per_km_rate")
+  oneWayPerKmRate       Int      @map("one_way_per_km_rate")
+  minKmPerDay           Int      @default(300) @map("min_km_per_day")
+  minKmOneWay           Int      @default(80) @map("min_km_one_way")
+  driverAllowancePerDay Int      @default(300) @map("driver_allowance_per_day")
+  tollFactor            Float    @default(1) @map("toll_factor")
+  // Local rental overage
+  extraKmRate           Int      @default(12) @map("extra_km_rate")
+  extraHourRate         Int      @default(150) @map("extra_hour_rate")
+  waitingChargePerHour  Int      @default(150) @map("waiting_charge_per_hour")
+  isActive              Boolean  @default(true) @map("is_active")
+  sortOrder             Int      @default(0) @map("sort_order")
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  vehicles         Vehicle[]
+  packagePricing   PackagePricing[]
+  routeFares       RouteFare[]
+  rentalPlanPrices RentalPlanPrice[]
+  pricingRules     PricingRule[]
+  bookings         Booking[]
+
+  @@map("vehicle_categories")
+}
+
+model Vehicle {
+  id                 String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name               String
+  categoryId         String        @map("category_id") @db.Uuid
+  registrationNumber String        @unique @map("registration_number")
+  seats              Int
+  luggage            Int
+  isAC               Boolean       @default(true) @map("is_ac")
+  fuelType           String        @default("Diesel") @map("fuel_type")
+  features           String[]      @default([])
+  imageUrl           String?       @map("image_url")
+  status             VehicleStatus @default(AVAILABLE)
+  notes              String?
+  createdAt          DateTime      @default(now()) @map("created_at")
+  updatedAt          DateTime      @updatedAt @map("updated_at")
+
+  category    VehicleCategory     @relation(fields: [categoryId], references: [id])
+  assignments BookingAssignment[]
+  drivers     Driver[]
+
+  @@index([categoryId, status])
+  @@map("vehicles")
+}
+
+model Driver {
+  id                String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name              String
+  phone             String       @unique
+  licenceNumber     String       @map("licence_number")
+  licenceExpiry     DateTime?    @map("licence_expiry") @db.Date
+  assignedVehicleId String?      @map("assigned_vehicle_id") @db.Uuid
+  status            DriverStatus @default(AVAILABLE)
+  languages         String       @default("Marathi, Hindi")
+  notes             String?
+  createdAt         DateTime     @default(now()) @map("created_at")
+  updatedAt         DateTime     @updatedAt @map("updated_at")
+
+  assignedVehicle Vehicle?            @relation(fields: [assignedVehicleId], references: [id], onDelete: SetNull)
+  assignments     BookingAssignment[]
+
+  @@index([status])
+  @@map("drivers")
+}
+
+model Package {
+  id               String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug             String      @unique
+  title            String
+  type             PackageType
+  summary          String      @default("")
+  description      String      @default("")
+  durationHours    Int         @default(8) @map("duration_hours")
+  durationDays     Int         @default(1) @map("duration_days")
+  startLocationId  String      @map("start_location_id") @db.Uuid
+  returnsToStart   Boolean     @default(true) @map("returns_to_start")
+  totalDistanceKm  Float       @default(0) @map("total_distance_km")
+  driveMinutes     Int         @default(0) @map("drive_minutes")
+  inclusions       String[]    @default([])
+  exclusions       String[]    @default([])
+  imageUrl         String?     @map("image_url")
+  imageCredit      String      @default("") @map("image_credit")
+  imageLicense     String      @default("") @map("image_license")
+  imageSourceUrl   String?     @map("image_source_url")
+  artMotif         String      @default("temple") @map("art_motif")
+  artPalette       String      @default("dawn") @map("art_palette")
+  // Booking restrictions
+  minAdvanceHours  Int         @default(6) @map("min_advance_hours")
+  maxPassengers    Int         @default(17) @map("max_passengers")
+  availableDays    Int[]       @default([0, 1, 2, 3, 4, 5, 6]) @map("available_days")
+  earliestStart    String      @default("05:00") @map("earliest_start")
+  latestStart      String      @default("14:00") @map("latest_start")
+  isFeatured       Boolean     @default(false) @map("is_featured")
+  isActive         Boolean     @default(true) @map("is_active")
+  sortOrder        Int         @default(0) @map("sort_order")
+  createdAt        DateTime    @default(now()) @map("created_at")
+  updatedAt        DateTime    @updatedAt @map("updated_at")
+
+  startLocation Destination      @relation("PackageStart", fields: [startLocationId], references: [id])
+  stops         PackageStop[]
+  pricing       PackagePricing[]
+  bookings      Booking[]
+  reviews       Review[]
+
+  @@index([type, isActive])
+  @@map("packages")
+}
+
+model PackageStop {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  packageId     String   @map("package_id") @db.Uuid
+  destinationId String   @map("destination_id") @db.Uuid
+  sortOrder     Int      @map("sort_order")
+  dayNumber     Int      @default(1) @map("day_number")
+  stayMinutes   Int      @default(60) @map("stay_minutes")
+  note          String   @default("")
+  isOptional    Boolean  @default(false) @map("is_optional")
+  extraCharge   Int      @default(0) @map("extra_charge")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  package     Package     @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  destination Destination @relation(fields: [destinationId], references: [id])
+
+  @@unique([packageId, sortOrder])
+  @@index([destinationId])
+  @@map("package_stops")
+}
+
+model PackagePricing {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  packageId         String    @map("package_id") @db.Uuid
+  vehicleCategoryId String    @map("vehicle_category_id") @db.Uuid
+  price             Int
+  // Seasonal rows carry a label and a date window; base rows leave these empty.
+  seasonLabel       String?   @map("season_label")
+  validFrom         DateTime? @map("valid_from") @db.Date
+  validTo           DateTime? @map("valid_to") @db.Date
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  package         Package         @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  vehicleCategory VehicleCategory @relation(fields: [vehicleCategoryId], references: [id], onDelete: Cascade)
+
+  @@index([packageId, vehicleCategoryId])
+  @@map("package_pricing")
+}
+
+model Route {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug            String    @unique
+  kind            RouteKind @default(INTERCITY)
+  originId        String    @map("origin_id") @db.Uuid
+  destinationId   String    @map("destination_id") @db.Uuid
+  distanceKm      Float     @map("distance_km")
+  durationMinutes Int       @map("duration_minutes")
+  tollEstimate    Int       @default(0) @map("toll_estimate")
+  parkingEstimate Int       @default(0) @map("parking_estimate")
+  description     String    @default("")
+  isPopular       Boolean   @default(false) @map("is_popular")
+  isActive        Boolean   @default(true) @map("is_active")
+  sortOrder       Int       @default(0) @map("sort_order")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  origin      Destination @relation("RouteOrigin", fields: [originId], references: [id])
+  destination Destination @relation("RouteDestination", fields: [destinationId], references: [id])
+  stops       RouteStop[]
+  fares       RouteFare[]
+  bookings    Booking[]
+
+  @@unique([originId, destinationId])
+  @@index([kind, isActive])
+  @@map("routes")
+}
+
+model RouteStop {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  routeId       String   @map("route_id") @db.Uuid
+  destinationId String   @map("destination_id") @db.Uuid
+  sortOrder     Int      @map("sort_order")
+  note          String   @default("")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  route       Route       @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  destination Destination @relation(fields: [destinationId], references: [id])
+
+  @@unique([routeId, sortOrder])
+  @@map("route_stops")
+}
+
+// Optional fixed one-way fare for a route + vehicle category. When absent the
+// fare is calculated from distance and the category's per-kilometre rates.
+model RouteFare {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  routeId           String   @map("route_id") @db.Uuid
+  vehicleCategoryId String   @map("vehicle_category_id") @db.Uuid
+  oneWayFare        Int      @map("one_way_fare")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  route           Route           @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  vehicleCategory VehicleCategory @relation(fields: [vehicleCategoryId], references: [id], onDelete: Cascade)
+
+  @@unique([routeId, vehicleCategoryId])
+  @@map("route_fares")
+}
+
+model RentalPlan {
+  id          String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug        String         @unique
+  name        String
+  kind        RentalPlanKind
+  hours       Int            @default(0)
+  includedKm  Int            @default(0) @map("included_km")
+  description String         @default("")
+  isActive    Boolean        @default(true) @map("is_active")
+  sortOrder   Int            @default(0) @map("sort_order")
+  createdAt   DateTime       @default(now()) @map("created_at")
+  updatedAt   DateTime       @updatedAt @map("updated_at")
+
+  prices   RentalPlanPrice[]
+  bookings Booking[]
+
+  @@map("rental_plans")
+}
+
+model RentalPlanPrice {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  rentalPlanId      String   @map("rental_plan_id") @db.Uuid
+  vehicleCategoryId String   @map("vehicle_category_id") @db.Uuid
+  price             Int
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  rentalPlan      RentalPlan      @relation(fields: [rentalPlanId], references: [id], onDelete: Cascade)
+  vehicleCategory VehicleCategory @relation(fields: [vehicleCategoryId], references: [id], onDelete: Cascade)
+
+  @@unique([rentalPlanId, vehicleCategoryId])
+  @@map("rental_plan_prices")
+}
+
+// Seasonal / promotional adjustments applied on top of the calculated fare.
+model PricingRule {
+  id                String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name              String
+  description       String            @default("")
+  serviceTypes      ServiceType[]     @default([]) @map("service_types")
+  vehicleCategoryId String?           @map("vehicle_category_id") @db.Uuid
+  adjustment        PricingAdjustment @default(PERCENT)
+  value             Int
+  startDate         DateTime?         @map("start_date") @db.Date
+  endDate           DateTime?         @map("end_date") @db.Date
+  isActive          Boolean           @default(true) @map("is_active")
+  createdAt         DateTime          @default(now()) @map("created_at")
+  updatedAt         DateTime          @updatedAt @map("updated_at")
+
+  vehicleCategory VehicleCategory? @relation(fields: [vehicleCategoryId], references: [id], onDelete: Cascade)
+
+  @@index([isActive, startDate, endDate])
+  @@map("pricing_rules")
+}
+
+model Booking {
+  id                String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  reference         String        @unique
+  serviceType       ServiceType   @map("service_type")
+  status            BookingStatus @default(PENDING)
+  customerId        String        @map("customer_id") @db.Uuid
+  packageId         String?       @map("package_id") @db.Uuid
+  routeId           String?       @map("route_id") @db.Uuid
+  rentalPlanId      String?       @map("rental_plan_id") @db.Uuid
+  vehicleCategoryId String        @map("vehicle_category_id") @db.Uuid
+  tripType          TripType?     @map("trip_type")
+  pickupLocation    String        @map("pickup_location")
+  dropLocation      String        @default("") @map("drop_location")
+  customDestination String?       @map("custom_destination")
+  approxDistanceKm  Float?        @map("approx_distance_km")
+  optionalStopIds   String[]      @default([]) @map("optional_stop_ids")
+  startAt           DateTime      @map("start_at")
+  endAt             DateTime      @map("end_at")
+  days              Int           @default(1)
+  passengers        Int
+  luggageCount      Int           @default(0) @map("luggage_count")
+  travelRef         String?       @map("travel_ref") // flight or train number
+  estimatedFare     Int?          @map("estimated_fare")
+  fareBreakdown     Json?         @map("fare_breakdown")
+  finalFare         Int?          @map("final_fare")
+  customerNote      String?       @map("customer_note")
+  internalNotes     String?       @map("internal_notes")
+  createdAt         DateTime      @default(now()) @map("created_at")
+  updatedAt         DateTime      @updatedAt @map("updated_at")
+
+  customer        Customer               @relation(fields: [customerId], references: [id])
+  package         Package?               @relation(fields: [packageId], references: [id], onDelete: SetNull)
+  route           Route?                 @relation(fields: [routeId], references: [id], onDelete: SetNull)
+  rentalPlan      RentalPlan?            @relation(fields: [rentalPlanId], references: [id], onDelete: SetNull)
+  vehicleCategory VehicleCategory        @relation(fields: [vehicleCategoryId], references: [id])
+  passengerList   BookingPassenger[]
+  assignments     BookingAssignment[]
+  statusHistory   BookingStatusHistory[]
+  payments        Payment[]
+
+  @@index([status, startAt])
+  @@index([customerId])
+  @@index([startAt])
+  @@index([createdAt])
+  @@map("bookings")
+}
+
+model BookingPassenger {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  bookingId String   @map("booking_id") @db.Uuid
+  name      String
+  age       Int?
+  isLead    Boolean  @default(false) @map("is_lead")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId])
+  @@map("booking_passengers")
+}
+
+// One row per vehicle/driver assignment. Rows are never deleted: releasing an
+// assignment sets isActive=false, which keeps the full trip history per vehicle
+// and per driver. A database exclusion constraint (see migration) guarantees
+// that two active assignments can never overlap for the same vehicle or driver.
+model BookingAssignment {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  bookingId    String   @map("booking_id") @db.Uuid
+  vehicleId    String   @map("vehicle_id") @db.Uuid
+  driverId     String?  @map("driver_id") @db.Uuid
+  startAt      DateTime @map("start_at")
+  endAt        DateTime @map("end_at")
+  isActive     Boolean  @default(true) @map("is_active")
+  assignedById String?  @map("assigned_by_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  booking    Booking    @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  vehicle    Vehicle    @relation(fields: [vehicleId], references: [id])
+  driver     Driver?    @relation(fields: [driverId], references: [id])
+  assignedBy AdminUser? @relation(fields: [assignedById], references: [id], onDelete: SetNull)
+
+  @@index([vehicleId, startAt, endAt])
+  @@index([driverId, startAt, endAt])
+  @@index([bookingId])
+  @@map("booking_assignments")
+}
+
+model BookingStatusHistory {
+  id          String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  bookingId   String         @map("booking_id") @db.Uuid
+  fromStatus  BookingStatus? @map("from_status")
+  toStatus    BookingStatus  @map("to_status")
+  note        String?
+  changedById String?        @map("changed_by_id") @db.Uuid
+  createdAt   DateTime       @default(now()) @map("created_at")
+
+  booking   Booking    @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  changedBy AdminUser? @relation(fields: [changedById], references: [id], onDelete: SetNull)
+
+  @@index([bookingId, createdAt])
+  @@map("booking_status_history")
+}
+
+model Payment {
+  id        String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  bookingId String        @map("booking_id") @db.Uuid
+  amount    Int
+  method    PaymentMethod @default(CASH)
+  status    PaymentStatus @default(PAID)
+  reference String?
+  note      String?
+  paidAt    DateTime?     @map("paid_at")
+  createdAt DateTime      @default(now()) @map("created_at")
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId])
+  @@map("payments")
+}
+
+model Review {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  customerName String   @map("customer_name")
+  customerCity String   @default("") @map("customer_city")
+  rating       Int
+  text         String
+  packageId    String?  @map("package_id") @db.Uuid
+  isPublished  Boolean  @default(false) @map("is_published")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  package Package? @relation(fields: [packageId], references: [id], onDelete: SetNull)
+
+  @@index([isPublished])
+  @@map("reviews")
+}
+
+model SiteSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("site_settings")
+}
+
+// Road geometry cache. A route is fetched from the directions provider once,
+// stored here keyed by the ordered waypoint list, and animated client-side
+// from the cached coordinates — never re-requested during playback.
+model RouteGeometry {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  cacheKey        String   @unique @map("cache_key")
+  provider        String
+  encodedPolyline String   @map("encoded_polyline")
+  distanceMeters  Int      @map("distance_meters")
+  durationSeconds Int      @map("duration_seconds")
+  legs            Json
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  @@map("route_geometries")
+}

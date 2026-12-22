@@ -1,36 +1,51 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Shirdi Tours & Travels — booking platform
 
-## Getting Started
+Customer website, booking engine and admin dashboard for a Shirdi travel agency that runs its own cars and drivers.
 
-First, run the development server:
+Next.js (App Router) · TypeScript · Tailwind · PostgreSQL · Prisma
+
+## Run it locally
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run setup      # creates .env with random secrets (never overwrites an existing one)
+npm run db:deploy  # applies migrations
+npm run db:seed    # loads sample places, packages, routes, vehicles and the admin user
+npm run dev        # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+No PostgreSQL install is needed for development: with `EMBEDDED_PG=1` (the default in `.env`) every `npm run` command starts a bundled PostgreSQL 17 for as long as it runs, storing data in `PG_DATA_DIR`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Admin dashboard: `/admin`. Sign in with `ADMIN_EMAIL` and `ADMIN_PASSWORD` from `.env`.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Before going live
 
-## Learn More
+1. **Database** — set `EMBEDDED_PG=0` and point `DATABASE_URL` at a managed PostgreSQL (the `btree_gist` extension must be available; the first migration enables it).
+2. **Company details** — Admin → Settings: name, phone, WhatsApp, address, booking policy. The seeded values are placeholders.
+3. **Rates and data** — everything seeded is sample data: per-km rates, package prices, distances, coordinates, vehicles and drivers. Review each in the admin before taking bookings.
+4. **Google Maps** — set `GOOGLE_MAPS_SERVER_KEY` (Routes API) so route geometry comes from Google, and optionally `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` + `NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID` for a Google base map under the animated route. Then set `ALLOW_OSRM_FALLBACK=0`; without a Google key, geometry is fetched from the public OSRM demo server, which is for development only.
+5. **Photos** — the seeded places and packages use openly licensed photographs from Wikimedia Commons (listed in `prisma/photos.ts`, credited on each page and on `/credits`). The files are in `public/photos`, so the site serves them itself; replace them with your own photos in Admin → Destinations / Packages whenever you like. Keep the credit, licence and source link with any photo you did not take yourself. A place with no photo falls back to its built-in illustration. Set the Cloudinary variables to enable uploads.
+6. Set `NEXT_PUBLIC_SITE_URL`, a strong `AUTH_SECRET`, and change the admin password.
 
-To learn more about Next.js, take a look at the following resources:
+## How it is put together
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+| Area | Where |
+| --- | --- |
+| Schema, migrations, seed | `prisma/` |
+| Customer pages | `src/app/(site)/` |
+| Admin dashboard | `src/app/admin/`, `src/components/admin/`, `src/lib/admin/` |
+| REST API (fare estimate, create booking, track booking) | `src/app/api/` |
+| Fare rules (pure functions) | `src/lib/fare.ts` — database lookups in `src/lib/fare-server.ts` |
+| Booking validation and creation | `src/lib/booking.ts` |
+| Route geometry and caching | `src/lib/routing.ts` → `route_geometries` table |
+| Animated route map | `src/components/RouteMap.tsx` |
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+**Pricing is data, not code.** Fares come from vehicle-category rates, per-route fares, rental plan prices, package prices (with seasonal rows) and pricing rules, all editable in the admin.
 
-## Deploy on Vercel
+**A booking request is not a confirmed booking.** Customers submit a request (status *Pending*); staff confirm it, assign a vehicle and driver, and move it through *Confirmed → Driver assigned → In progress → Completed*. The database refuses overlapping assignments of the same vehicle or driver (exclusion constraints in the first migration).
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+**Directions are fetched once.** The server asks the routing provider for each stop sequence one time, stores the polyline, and the browser animates it locally — no map API calls per visitor.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Scripts
+
+`dev`, `build`, `start`, `lint`, `typecheck`, `db:migrate`, `db:deploy`, `db:seed`, `db:reset`, `db:studio`

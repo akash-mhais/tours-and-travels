@@ -618,6 +618,16 @@ export function RouteMap({
           {estimated && (
             <span className="ml-auto hidden rounded-full bg-white/90 px-3 py-1.5 text-xs text-muted sm:block">Approximate path</span>
           )}
+          {geometry.provider === "osrm" && (
+            <a
+              href="https://www.openstreetmap.org/copyright"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="ml-auto hidden rounded-full bg-white/90 px-3 py-1.5 text-[0.68rem] text-muted hover:text-ink sm:block"
+            >
+              Roads © OpenStreetMap
+            </a>
+          )}
         </div>
       </div>
 

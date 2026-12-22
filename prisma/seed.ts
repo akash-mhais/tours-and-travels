@@ -712,6 +712,14 @@ const packages: PkgSeed[] = [
   },
 ];
 
+/**
+ * `--deploy` is how the hosted build runs this file on every deployment:
+ * the catalogue is only loaded into an empty database, so what the team
+ * changes in the admin is never put back to the sample data, and the first
+ * administrator is created as soon as ADMIN_PASSWORD has been set.
+ */
+const DEPLOY = process.argv.includes("--deploy");
+
 async function main() {
   // ── Settings (created once; never overwritten so admin edits survive re-seeding)
   const { DEFAULT_SETTINGS, SETTING_KEYS } = await import("../src/lib/settings");
@@ -727,11 +735,21 @@ async function main() {
   const adminEmail = (process.env.ADMIN_EMAIL || "owner@example.com").toLowerCase();
   const adminPassword = process.env.ADMIN_PASSWORD;
   if (!(await db.adminUser.findUnique({ where: { email: adminEmail } }))) {
-    if (!adminPassword) throw new Error("ADMIN_PASSWORD is not set — run `npm run setup` first.");
-    await db.adminUser.create({
-      data: { email: adminEmail, name: "Owner", role: "OWNER", passwordHash: await bcrypt.hash(adminPassword, 12) },
-    });
-    console.log(`Created admin user ${adminEmail}`);
+    if (adminPassword) {
+      await db.adminUser.create({
+        data: { email: adminEmail, name: "Owner", role: "OWNER", passwordHash: await bcrypt.hash(adminPassword, 12) },
+      });
+      console.log(`Created admin user ${adminEmail}`);
+    } else if (DEPLOY) {
+      console.log("ADMIN_PASSWORD is not set, so no administrator was created. Set ADMIN_EMAIL and ADMIN_PASSWORD and deploy again.");
+    } else {
+      throw new Error("ADMIN_PASSWORD is not set — run `npm run setup` first.");
+    }
+  }
+
+  if (DEPLOY && (await db.destination.count()) > 0) {
+    console.log("Catalogue already present — left as it is.");
+    return;
   }
 
   // ── Destinations
@@ -927,6 +945,14 @@ async function main() {
       where: { slug, imageUrl: null },
       data: { imageUrl: cover.url, imageCredit: cover.credit, imageLicense: cover.license, imageSourceUrl: cover.sourceUrl },
     });
+  }
+
+  // ── Road geometry worked out during development, so a new database does not
+  //    have to ask the routing service for every route on its first build.
+  const geometryFile = path.join(__dirname, "route-geometries.json");
+  if (existsSync(geometryFile) && (await db.routeGeometry.count()) === 0) {
+    const rows = JSON.parse(readFileSync(geometryFile, "utf8"));
+    await db.routeGeometry.createMany({ data: rows, skipDuplicates: true });
   }
 
   const counts = await Promise.all([

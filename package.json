@@ -6,6 +6,7 @@
     "setup": "node scripts/setup-env.mjs",
     "dev": "node scripts/with-db.mjs prisma migrate deploy -- next dev",
     "build": "node scripts/with-db.mjs prisma generate -- prisma migrate deploy -- next build",
+    "vercel-build": "node scripts/with-db.mjs prisma generate -- prisma migrate deploy -- tsx prisma/seed.ts --deploy -- next build",
     "start": "node scripts/with-db.mjs next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",

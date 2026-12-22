@@ -49,3 +49,14 @@ Admin dashboard: `/admin`. Sign in with `ADMIN_EMAIL` and `ADMIN_PASSWORD` from 
 ## Scripts
 
 `dev`, `build`, `start`, `lint`, `typecheck`, `db:migrate`, `db:deploy`, `db:seed`, `db:reset`, `db:studio`
+
+## Putting it online (Vercel)
+
+The site needs a server and a PostgreSQL database, so it cannot run on GitHub Pages. On Vercel:
+
+1. Import this repository as a new project (framework: Next.js; leave the build settings alone).
+2. Add a Postgres database from the project's **Storage** tab (Neon). It sets `DATABASE_URL` and `DATABASE_URL_UNPOOLED` for you.
+3. Add three environment variables: `AUTH_SECRET` (a long random string, 32+ characters), `ADMIN_EMAIL` and `ADMIN_PASSWORD` (the first admin sign-in).
+4. Deploy. Vercel runs `npm run vercel-build`, which creates the tables, loads the sample catalogue into the empty database, creates the first administrator, and builds the site.
+
+Later deployments leave the catalogue alone, so changes made in the admin are kept. Without step 3 the public site still works, but nobody can sign in to `/admin`.

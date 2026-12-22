@@ -64,6 +64,13 @@ export default async function CreditsPage() {
           here and the credit is wrong, please <Link href="/contact" className="font-medium text-coral hover:underline">tell us</Link> and
           we will correct it.
         </p>
+        <p className="mt-4 max-w-3xl text-sm text-body">
+          The road routes drawn on our maps come from{" "}
+          <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" className="font-medium text-coral hover:underline">
+            OpenStreetMap
+          </a>{" "}
+          data, © OpenStreetMap contributors, routed with the OSRM project.
+        </p>
       </div>
     </>
   );

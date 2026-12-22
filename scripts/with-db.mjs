@@ -89,7 +89,13 @@ function run(command, args) {
       cwd: root,
       stdio: "inherit",
       shell: true,
-      env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` },
+      env: {
+        ...process.env,
+        // Migrations and seeding need a direct connection; the app itself (next)
+        // keeps the pooled one, which copes with many short-lived connections.
+        ...(directUrl && command !== "next" ? { DATABASE_URL: directUrl } : {}),
+        PATH: `${bin}${path.delimiter}${process.env.PATH}`,
+      },
     });
     child.on("exit", (code) => resolve(code ?? 0));
     const forward = () => child.kill();
@@ -104,6 +110,15 @@ if (!command) {
   console.error("usage: node scripts/with-db.mjs <command> [...args]");
   process.exit(1);
 }
+// Hosted Postgres add-ons (Neon, Vercel Postgres, Supabase) provide a pooled URL
+// for the app and a direct one for migrations, under these names.
+if (!process.env.DATABASE_URL) {
+  process.env.DATABASE_URL = process.env.POSTGRES_PRISMA_URL || process.env.POSTGRES_URL || "";
+}
+const directUrl =
+  process.env.EMBEDDED_PG === "1"
+    ? ""
+    : process.env.DATABASE_URL_UNPOOLED || process.env.POSTGRES_URL_NON_POOLING || "";
 if (!process.env.DATABASE_URL) {
   console.error("DATABASE_URL is not set. Run `npm run setup` first.");
   process.exit(1);
